@@ -75,6 +75,22 @@ If you want to test the engine locally on your machine:
 
 ---
 
+## 📊 Execution Order (Who Goes First?)
+To make integration smooth, here is the order of work:
+
+### 1️⃣ Step 1: The Bridge (AWS / GenAI Lead) -> **CRITICAL NEXT STEP**
+*   **Work**: Wrap Hamza's core in a **FastAPI** server and set up the **Supabase** database.
+*   **Why**: Dashboard and Mobile leads need the database and API to connect their work!
+
+### 2️⃣ Step 2: The Interfaces (MERN Lead & Mobile Lead) -> **In Parallel**
+*   **Work**: Build the Dashboard (Next.js) and Mobile App (Flutter).
+*   **Dependency**: Needs Step 1 to be completed to read real data.
+
+### 3️⃣ Step 3: The Attack & Demo (Red Team Lead) -> **Last Step**
+*   **Work**: Run adversarial tests and record the demo video showing the full system working.
+
+---
+
 ## 🏁 How to Start
 1. Run `git pull` to get the latest code.
 2. Go to your specific folder and read the specific Readme there for code examples.
