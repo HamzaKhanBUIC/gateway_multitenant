@@ -1,98 +1,35 @@
-# 🚀 AIUC Gateway - Team Onboarding & Integration Guide
+# AIUC Gateway — Integration & Architecture Guide
 
-Welcome team! I (Hamza Imran) have built the **Agentic Security Core** (the "Brain" or "AI Firewall") for our project. This guide will explain how it works in simple words and exactly what each of you needs to do to connect your parts.
+This guide outlines the two-layer security pipeline implemented in `aiuc_core/` and the interface contracts planned for the surrounding gateway modules.
 
----
+## How the Security Core Works
 
-## 🧠 How the "AI Firewall" Works (In Simple Words)
-Imagine a security guard sitting between an employee and a public LLM (like ChatGPT).
-1. The employee asks a question.
-2. **Step 1 (Fast Check)**: The engine checks for hard-coded secrets (like API keys or passwords). If found, it **BLOCKS** immediately.
-3. **Step 2 (AI Check)**: If no hard secrets are found, it sends the prompt to Gemini. Gemini checks if the employee is leaking company secrets (like "Project Quantum").
-4. **The Decision**: 
-   - If safe -> **PASS** (Send it to the LLM).
-   - If suspicious -> **REDACT** (Mask the secrets and send).
-   - If high risk -> **BLOCK** (Stop the request).
+1. **Input Validation (`input_validation`)**  
+   Rejects empty or whitespace-only prompts (`hard_leak_detected=True`, `risk_score=1.0`).
+2. **Deterministic Secret Scanner (`deterministic_scanner`)**  
+   Runs regex checks for clear-text credentials (`API_KEY` matching `sk-[a-zA-Z0-9]{48}`, `SSH_KEY` matching `-----BEGIN RSA PRIVATE KEY-----`, and `AWS_SECRET` matching `aws_secret_access_key`). Matches immediately route to `egress_preparer` with `BLOCK`, bypassing the LLM call.
+3. **Semantic Risk & Redaction (`gemini_redaction_agent`)**  
+   Evaluates prompts asynchronously via `google-genai` (`gemini-2.5-flash`) in JSON mode to score risk (`0.0`–`1.0`) and detect soft leaks (`IP_PROJECT`, `SECRET`, `OTHER`). Identified substrings are masked longest-first via `apply_redaction()`. Exceptions default fail-secure to `risk_score=1.0`.
+4. **Decision Matrix (`egress_preparer`)**
+   - `PASS`: `risk_score < 0.3` and no hard leak detected — forwards the original prompt.
+   - `REDACT`: `0.3 <= risk_score < 0.8` — forwards the masked `final_payload` and `redaction_map`.
+   - `BLOCK`: `hard_leak_detected` or `risk_score >= 0.8` — blocks egress with a violation message.
 
----
+## Module Layout & Planned Contracts
 
-## 🛠️ Task List for Each Teammate
+- `aiuc_core/`: Implemented LangGraph engine (`security_core.py`), Gemini redaction node (`gemini_redaction.py`), and async integration script (`test_core.py`).
+- `shared/`: Reserved for shared Pydantic interface contracts (`schemas.py` currently contains a placeholder; `GatewayResponse` is defined in `aiuc_core/security_core.py`).
+- `infrastructure/`: Contract manifest for wrapping `SecurityCore().process_request({"prompt": ...})` behind a FastAPI endpoint and persisting logs to `security_logs` (Supabase).
+- `dashboard/`: Contract manifest for a Next.js/React admin UI reading `security_logs`.
+- `mobile_bridge/`: Contract manifest for subscribing to `BLOCK` events on `security_logs` via Supabase Realtime.
+- `security_lab/`: Contract manifest and sample adversarial prompts for testing the gateway.
 
-### 1. For the Infrastructure Lead (AWS / GenAI Engineer)
-**Your Goal:** Put a "door" (API) on Hamza's engine so the dashboard and mobile app can talk to it.
+## Running `aiuc_core` Locally
 
-*   **What to do**: 
-    1. Open the `/infrastructure` folder.
-    2. Create a **FastAPI** server.
-    3. Import Hamza's engine from `/aiuc_core`.
-    4. Create an endpoint (e.g., `/api/v1/scan`) that accepts a prompt, runs it through Hamza's engine, and returns the result.
-    5. **Save the logs** (who asked what, and the decision) into a **Supabase** database table called `security_logs`.
-
----
-
-### 2. For the Enterprise Dashboard Lead (MERN Developer)
-**Your Goal:** Build a beautiful website to show admins how many attacks we blocked.
-
-*   **What to do**:
-    1. Open the `/dashboard` folder.
-    2. Build a **Next.js** or **React** app.
-    3. Connect it to the **Supabase** database where the Infra Lead is saving the logs.
-    4. Create charts showing:
-       - Total requests processed.
-       - Number of BLOCKS vs PASSES.
-       - A live feed of the latest blocked prompts.
-
----
-
-### 3. For the Admin Alert App Lead (Mobile / Flutter Developer)
-**Your Goal:** Send a real-time notification to the admin's phone when a high-risk leak is blocked.
-
-*   **What to do**:
-    1. Open the `/mobile_bridge` folder.
-    2. Build a small **Flutterflow** or Flutter app for mobile.
-    3. Listen to the **Supabase** database in real-time (Supabase has a "Realtime" feature).
-    4. Whenever a new row appears in `security_logs` where the decision is **BLOCK**, trigger a push notification on the phone saying: *"🚨 High Risk Leak Blocked!"*.
-
----
-
-### 4. For the Security Testing Lead (Red Team & Demo)
-**Your Goal:** Try to break the system and record the winning pitch video!
-
-*   **What to do**:
-    1. Open the `/security_lab` folder.
-    2. Think like a hacker. Try to write prompts that "trick" the AI into revealing secrets or passing bad data (Prompt Injections).
-    3. Run the tests by sending these prompts to the API the Infra Lead builds.
-    4. Help Hamza record the final video showing a safe prompt passing and a bad prompt getting blocked!
-
----
-
-## 🧪 How to Test Locally
-If you want to test the engine locally on your machine:
-1. Go to the `aiuc_core` folder.
-2. Find the file `.env.example`, make a copy of it, and rename the copy to `.env`.
-3. You will need a `GEMINI_API_KEY` to run it. **Please ask me (Hamza Imran) directly for the API key** so you can put it in your `.env` file.
-4. Run the `test_core.py` script to make sure it works!
-
----
-
-## 📊 Execution Order (Who Goes First?)
-To make integration smooth, here is the order of work:
-
-### 1️⃣ Step 1: The Bridge (AWS / GenAI Lead) -> **CRITICAL NEXT STEP**
-*   **Work**: Wrap Hamza's core in a **FastAPI** server and set up the **Supabase** database.
-*   **Why**: Dashboard and Mobile leads need the database and API to connect their work!
-
-### 2️⃣ Step 2: The Interfaces (MERN Lead & Mobile Lead) -> **In Parallel**
-*   **Work**: Build the Dashboard (Next.js) and Mobile App (Flutter).
-*   **Dependency**: Needs Step 1 to be completed to read real data.
-
-### 3️⃣ Step 3: The Attack & Demo (Red Team Lead) -> **Last Step**
-*   **Work**: Run adversarial tests and record the demo video showing the full system working.
-
----
-
-## 🏁 How to Start
-1. Run `git pull` to get the latest code.
-2. Go to your specific folder and read the specific Readme there for code examples.
-
-Let's win this Track 1 of Lablab hackathon! 🏆
+1. Copy `aiuc_core/.env.example` to `aiuc_core/.env` and set your own `GEMINI_API_KEY`.
+2. Install the Python dependencies used by `aiuc_core/` (`langgraph`, `pydantic`, `google-genai`) in a Python 3.12+ environment.
+3. Run the async test script from inside `aiuc_core/`:
+   ```bash
+   cd aiuc_core
+   python test_core.py
+   ```
